@@ -1,0 +1,304 @@
+import 'dart:async';
+import 'dart:math' as m;
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_soloud/flutter_soloud.dart';
+
+const red = Color(0xFFE11D2E);
+const reds = [Color(0xFFFF2A3A), Color(0xFFC1121F), Color(0xFFF25C66), Color(0xFFE63946), Color(0xFFA4161A), Color(0xFFFF4D5E), Color(0xFFD00000), Color(0xFFFF3D6E)];
+const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const insts = ['Synth', 'Piano', 'E-Guitar', 'Flute', 'Violin', 'Organ', 'Strings'];
+const styles = ['Pad', 'Strum', 'Pulse', 'Arp'];
+const scaleSteps = [0, 2, 4, 5, 7, 9, 11, 12];
+const qual = [0, 1, 1, 0, 0, 1, 2, 0];
+const tri = [[0, 4, 7], [0, 3, 7], [0, 3, 6]];
+const suf = ['', 'm', 'dim'];
+
+class Inst { final WaveForm w; final double a, sus; final bool sup; const Inst(this.w, this.a, this.sus, [this.sup = false]); }
+const instTab = [
+  Inst(WaveForm.fSaw, .02, 1), Inst(WaveForm.triangle, .005, .35), Inst(WaveForm.fSquare, .005, .5), Inst(WaveForm.sin, .09, 1),
+  Inst(WaveForm.fSaw, .12, 1), Inst(WaveForm.sin, .02, 1), Inst(WaveForm.fSaw, .25, 1, true),
+];
+
+/// All audio goes through SoLoud (native C++ engine on AAudio/OpenSL). Dart only schedules notes.
+class Ctl extends ChangeNotifier {
+  final so = SoLoud.instance;
+  final phase = ValueNotifier<double>(0);
+  final List<AudioSource> srcs = [];
+  final List<DateTime> freeAt = [];
+  final Map<SoundHandle, int> slot = {};
+  late AudioSource hi, lo, tone;
+  SoundHandle? toneH;
+  List<SoundHandle> sus = [];
+  int act = -1, pit = 0, key = 0, bpm = 96, sig = 4, inst = 0, style = 0, beat = 0, arpStep = 0, lastUs = 0;
+  bool metro = false, hold = false, haptics = false, test = false, ready = false;
+  double vol = .6, att = .02, rel = .6, beatPos = 0;
+  final sw = Stopwatch();
+
+  Future<void> init() async {
+    await so.init();
+    so.setGlobalVolume(vol);
+    hi = await so.loadWaveform(WaveForm.sin, false, .25, 1);
+    lo = await so.loadWaveform(WaveForm.sin, false, .25, 1);
+    tone = await so.loadWaveform(WaveForm.sin, false, .25, 1);
+    so.setWaveformFreq(hi, 1600); so.setWaveformFreq(lo, 1000); so.setWaveformFreq(tone, 440);
+    await load(0);
+    sw.start();
+    Timer.periodic(const Duration(milliseconds: 4), (_) => tick());
+    ready = true;
+  }
+
+  Future<void> load(int i) async {
+    for (final s in srcs) { await so.disposeSource(s); }
+    srcs.clear(); freeAt.clear(); slot.clear(); inst = i;
+    final t = instTab[i];
+    for (var k = 0; k < 10; k++) { srcs.add(await so.loadWaveform(t.w, t.sup, .25, 1)); freeAt.add(DateTime(2000)); }
+  }
+
+  // ---- naming / frequencies ----
+  String nameAt(int i, int p) => names[(key + scaleSteps[i] + p) % 12] + suf[qual[i]];
+  String nameOf(int i) => nameAt(i, pit);
+  String get scale => '${names[(key + pit) % 12]} major';
+  String get status => act >= 0 ? 'Playing ${nameOf(act)} · ${insts[inst]} · ${styles[style]}' : 'Tap a node to play';
+  String get capo => pit > 0 ? 'Capo $pit${act >= 0 ? ' · play ${nameAt(act, 0)} shape' : ''}' : pit < 0 ? 'Down ${-pit} st' : 'No capo';
+  List<double> fq(int i) { final b = 60 + key + scaleSteps[i] + pit; return [for (final x in tri[qual[i]]) 440 * m.pow(2, (b + x - 69) / 12).toDouble()]; }
+
+  // ---- voices ----
+  Future<SoundHandle?> note(double f, double v) async {
+    final now = DateTime.now();
+    final k = freeAt.indexWhere((t) => t.isBefore(now));
+    if (k < 0 || !ready) return null;
+    freeAt[k] = now.add(const Duration(minutes: 10));
+    final t = instTab[inst];
+    final a = Duration(milliseconds: (m.max(.004, att + t.a) * 1000).round());
+    so.setWaveformFreq(srcs[k], f);
+    final h = so.play(srcs[k], volume: 0);
+    slot[h] = k;
+    so.fadeVolume(h, v, a);
+    if (t.sus < 1) Timer(a, () { try { so.fadeVolume(h, v * t.sus, const Duration(milliseconds: 1500)); } catch (_) {} });
+    return h;
+  }
+
+  void off(SoundHandle h, [double? r]) {
+    final d = Duration(milliseconds: ((r ?? rel) * 1000).round());
+    try { so.fadeVolume(h, 0, d); so.scheduleStop(h, d); } catch (_) {}
+    final k = slot.remove(h);
+    if (k != null) freeAt[k] = DateTime.now().add(d + const Duration(milliseconds: 150));
+  }
+
+  Future<void> pluck(double f, double v, double secs) async {
+    final h = await note(f, v);
+    if (h != null) Timer(Duration(milliseconds: (secs * 1000).round()), () => off(h, .08));
+  }
+
+  Future<void> addSus(double f, int i) async {
+    final h = await note(f, 1);
+    if (h == null) return;
+    if (act != i) { off(h, .06); } else { sus.add(h); }
+  }
+
+  void pulse(double v) { for (final f in fq(act)) { pluck(f, v, .7 * 60 / bpm); } }
+  void arp() {
+    final f = fq(act), k = f.length, len = 2 * k - 2, idx = arpStep % len;
+    arpStep++;
+    pluck(f[idx < k ? idx : len - idx], 1, .45 * 60 / bpm);
+  }
+
+  // ---- play control ----
+  void start(int i) {
+    if (!ready) return;
+    for (final h in sus) { off(h, .06); }
+    sus = []; act = i; arpStep = 0;
+    final f = fq(i);
+    if (style == 0) { for (final x in f) { addSus(x, i); } }
+    else if (style == 1) { for (var k = 0; k < f.length; k++) { Future.delayed(Duration(milliseconds: 45 * k), () { if (act == i) addSus(f[k], i); }); } }
+    else if (style == 2) { pulse(1); } else { arp(); }
+    if (haptics) HapticFeedback.lightImpact();
+    notifyListeners();
+  }
+  void stop() { for (final h in sus) { off(h); } sus = []; act = -1; notifyListeners(); }
+  void down(int i) { if (hold || act != i) { start(i); } else { stop(); } }
+  void up() { if (hold && act >= 0) stop(); }
+  void redo() { if (act >= 0) start(act); }
+
+  // ---- settings ----
+  void setPit(int v) { pit = v.clamp(-12, 12); redo(); notifyListeners(); }
+  void setKey(int v) { key = v; redo(); notifyListeners(); }
+  void setStyle(int v) { style = v; redo(); notifyListeners(); }
+  void setBpm(int v) { bpm = v; notifyListeners(); }
+  void setSig(int v) { sig = v; notifyListeners(); }
+  void setVol(double v) { vol = v.clamp(0.0, 1.0); so.setGlobalVolume(vol); notifyListeners(); }
+  void setAtt(double v) { att = v; notifyListeners(); }
+  void setRel(double v) { rel = v; notifyListeners(); }
+  void flip(String w) { if (w == 'metro') metro = !metro; if (w == 'hold') hold = !hold; if (w == 'hap') haptics = !haptics; notifyListeners(); }
+  Future<void> setInst(int i) async { ready = false; stop(); await load(i); ready = true; notifyListeners(); }
+  Future<void> toggleTest() async {
+    test = !test;
+    if (test) { toneH = so.play(tone, volume: .3); } else if (toneH != null) { await so.stop(toneH!); }
+    notifyListeners();
+  }
+
+  // ---- tempo clock (drives beat dots, ring, click, pulse, arp) ----
+  void tick() {
+    final us = sw.elapsedMicroseconds, dt = (us - lastUs) / 1e6;
+    lastUs = us;
+    final prev = beatPos;
+    beatPos += dt * bpm / 60;
+    phase.value = beatPos % 1;
+    if (beatPos.floor() != prev.floor()) {
+      beat = beatPos.floor() % sig;
+      if (metro) { final h = so.play(beat == 0 ? hi : lo, volume: .3); so.scheduleStop(h, const Duration(milliseconds: 25)); }
+      if (act >= 0) { if (style == 2) { pulse(beat == 0 ? 1 : .7); } else if (style == 3) { arp(); } }
+      notifyListeners();
+    } else if ((beatPos * 2).floor() != (prev * 2).floor() && act >= 0 && style == 3) { arp(); }
+  }
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final c = Ctl();
+  await c.init();
+  runApp(MaterialApp(title: 'Pulse Chords', debugShowCheckedModeBanner: false,
+    theme: ThemeData.dark(useMaterial3: true).copyWith(colorScheme: const ColorScheme.dark(primary: red), scaffoldBackgroundColor: Colors.black),
+    home: Home(c)));
+}
+
+class Home extends StatelessWidget {
+  final Ctl c;
+  const Home(this.c, {super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: ListenableBuilder(listenable: c, builder: (_, __) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(children: [
+      Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            const Text('Scale  ', style: TextStyle(color: Colors.grey, fontSize: 11)),
+            Text(c.scale, style: const TextStyle(color: red, fontSize: 18))]),
+          Text(c.status, style: const TextStyle(color: Colors.grey, fontSize: 11))])),
+        GestureDetector(onTap: () => openSettings(context, c), child: const CircleAvatar(radius: 17, backgroundColor: Color(0x22FFFFFF), child: Text('⚙')))]),
+      Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
+        Expanded(child: Nodes(c)), const SizedBox(width: 10),
+        SizedBox(width: 56, child: FractionallySizedBox(heightFactor: .7, child: Liquid(c)))]))),
+      SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, children: [for (var i = 0; i < insts.length; i++) Pill(insts[i], c.inst == i, () => c.setInst(i))])),
+      Row(children: [for (var i = 0; i < styles.length; i++) Pill(styles[i], c.style == i, () => c.setStyle(i)), const Spacer(), Pill('Click', c.metro, () => c.flip('metro'))]),
+      Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Pitch', style: TextStyle(color: Colors.white70)), Text(c.capo, style: const TextStyle(color: Colors.grey, fontSize: 11))])),
+        Pill('−', false, () => c.setPit(c.pit - 1)),
+        Padding(padding: const EdgeInsets.only(right: 8, bottom: 6), child: Text('${c.pit > 0 ? '+' : ''}${c.pit} st')),
+        Pill('+', false, () => c.setPit(c.pit + 1))]),
+      Row(children: [
+        Pill('3/4', c.sig == 3, () => c.setSig(3)), Pill('4/4', c.sig == 4, () => c.setSig(4)), const Spacer(),
+        for (var i = 0; i < c.sig; i++) Container(width: 10, height: 10, margin: const EdgeInsets.only(left: 6, bottom: 6),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: i == c.beat ? (i == 0 ? Colors.white : red) : const Color(0xFF2B2B2B)))]),
+      Row(children: [
+        SizedBox(width: 76, child: Text('${c.bpm} BPM')),
+        Expanded(child: Slider(value: c.bpm.toDouble(), min: 40, max: 240, activeColor: red, onChanged: (v) => c.setBpm(v.round())))]),
+    ])))));
+}
+
+class Pill extends StatelessWidget {
+  final String t; final bool on; final VoidCallback f;
+  const Pill(this.t, this.on, this.f, {super.key});
+  @override
+  Widget build(BuildContext context) => GestureDetector(onTap: f, child: Container(
+    margin: const EdgeInsets.only(right: 6, bottom: 6), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: on ? null : const Color(0x14FFFFFF),
+      gradient: on ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF0293A), Color(0xFFC01220)]) : null,
+      border: Border.all(color: Colors.white24, width: .5)),
+    child: Text(t, style: const TextStyle(fontSize: 13))));
+}
+
+class Nodes extends StatelessWidget {
+  final Ctl c;
+  const Nodes(this.c, {super.key});
+  @override
+  Widget build(BuildContext context) => ClipRRect(borderRadius: BorderRadius.circular(22), child: Container(
+    decoration: BoxDecoration(color: const Color(0xFF0A0A0A), border: Border.all(color: Colors.white24, width: .5), borderRadius: BorderRadius.circular(22)),
+    child: LayoutBuilder(builder: (_, bc) {
+      final w = bc.maxWidth, h = bc.maxHeight;
+      Offset p(int i) => Offset(w * (.5 + (i.isEven ? -.22 : .22)), h * ((i + .5) / 8));
+      return Stack(children: [
+        Positioned.fill(child: RepaintBoundary(child: CustomPaint(painter: NodesPainter(c, p)))),
+        for (var i = 0; i < 8; i++) Positioned(left: p(i).dx - 25, top: p(i).dy - 25, child: Listener(
+          onPointerDown: (_) => c.down(i), onPointerUp: (_) => c.up(), onPointerCancel: (_) => c.up(),
+          child: Container(width: 50, height: 50, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle,
+            gradient: RadialGradient(colors: [reds[i], c.act == i ? reds[i] : const Color(0xFF140506)]),
+            border: Border.all(color: c.act == i ? Colors.white : reds[i], width: 2)),
+            child: Text(c.nameOf(i), style: TextStyle(fontSize: c.nameOf(i).length > 4 ? 11 : 14)))))]);
+    })));
+}
+
+class NodesPainter extends CustomPainter {
+  final Ctl c; final Offset Function(int) p;
+  NodesPainter(this.c, this.p) : super(repaint: Listenable.merge([c, c.phase]));
+  @override
+  void paint(Canvas cv, Size s) {
+    for (var i = 0; i < 7; i++) {
+      final lit = c.act == i || c.act == i + 1;
+      cv.drawLine(p(i), p(i + 1), Paint()..color = lit ? reds[c.act] : Colors.white24..strokeWidth = lit ? 3 : 1.5);
+    }
+    if (c.act >= 0) {
+      final ph = c.phase.value;
+      cv.drawCircle(p(c.act), 28 + ph * 40, Paint()..style = PaintingStyle.stroke..strokeWidth = 3..color = reds[c.act].withValues(alpha: 1 - ph));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant NodesPainter o) => true;
+}
+
+class Liquid extends StatefulWidget {
+  final Ctl c;
+  const Liquid(this.c, {super.key});
+  @override
+  State<Liquid> createState() => _LiquidState();
+}
+
+class _LiquidState extends State<Liquid> with SingleTickerProviderStateMixin {
+  late final AnimationController t = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200))..repeat();
+  @override
+  void dispose() { t.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, bc) {
+    void set(double y) => widget.c.setVol(1 - y / bc.maxHeight);
+    return GestureDetector(onVerticalDragUpdate: (d) => set(d.localPosition.dy), onTapDown: (d) => set(d.localPosition.dy),
+      child: CustomPaint(size: Size.infinite, painter: LiquidPainter(t, widget.c)));
+  });
+}
+
+class LiquidPainter extends CustomPainter {
+  final Animation<double> t; final Ctl c;
+  LiquidPainter(this.t, this.c) : super(repaint: Listenable.merge([t, c]));
+  @override
+  void paint(Canvas cv, Size s) {
+    final r = RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(12));
+    cv.clipRRect(r);
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF0B0B0B));
+    final top = s.height * (1 - c.vol), col = c.act >= 0 ? reds[c.act] : reds[0];
+    final path = Path()..moveTo(0, s.height);
+    for (double x = 0; x <= s.width; x += 4) { path.lineTo(x, top + m.sin(x * .15 + t.value * 6.283) * 5); }
+    path..lineTo(s.width, s.height)..close();
+    cv.drawPath(path, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [col, const Color(0xFF2A0508)])
+      .createShader(Rect.fromLTWH(0, top, s.width, s.height - top + 1)));
+    cv.drawRRect(r, Paint()..style = PaintingStyle.stroke..color = Colors.white24..strokeWidth = 1);
+  }
+  @override
+  bool shouldRepaint(covariant LiquidPainter o) => true;
+}
+
+void openSettings(BuildContext ctx, Ctl c) => showModalBottomSheet(context: ctx, backgroundColor: Colors.transparent, isScrollControlled: true,
+  builder: (_) => ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(22)), child: BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+    child: Container(color: const Color(0xCC141414), padding: const EdgeInsets.all(16), child: ListenableBuilder(listenable: c, builder: (_, __) => SingleChildScrollView(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        const Text('Key', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+        Wrap(children: [for (var i = 0; i < 12; i++) Pill(names[i], c.key == i, () => c.setKey(i))]),
+        Text('Attack  ${c.att.toStringAsFixed(2)} s', style: const TextStyle(color: Colors.grey, fontSize: 11)),
+        Slider(value: c.att, min: .005, max: 1.5, activeColor: red, onChanged: c.setAtt),
+        Text('Release  ${c.rel.toStringAsFixed(1)} s', style: const TextStyle(color: Colors.grey, fontSize: 11)),
+        Slider(value: c.rel, min: .1, max: 3, activeColor: red, onChanged: c.setRel),
+        Row(children: [Pill('Tap to sustain', !c.hold, () => c.flip('hold')), Pill('Hold to play', c.hold, () => c.flip('hold'))]),
+        Row(children: [const Expanded(child: Text('Haptics')), Switch(value: c.haptics, activeColor: red, onChanged: (_) => c.flip('hap'))]),
+        Pill(c.test ? 'Stop test tone' : 'Play test tone (440 Hz)', c.test, c.toggleTest),
+        const SizedBox(height: 12)])))))));
