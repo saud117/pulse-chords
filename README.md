@@ -1,3 +1,14 @@
+
+<div align="center">
+
+  <img src="icon.png" width="120">
+
+  <h1>Pulse Chords</h1>
+
+  <p>Your chords. Your tempo. Your mood.</p>
+
+</div>
+
 Pulse Chords 🎹
 
 A chord player for Android. Tap a glowing chord node and it sustains. No gestures, no sheet music: just chords, a tempo and a mood.
