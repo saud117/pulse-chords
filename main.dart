@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math' as m;
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 
+const appVersion = '1.0.1';
 const red = Color(0xFFE11D2E);
 const reds = [Color(0xFFFF2A3A), Color(0xFFC1121F), Color(0xFFF25C66), Color(0xFFE63946), Color(0xFFA4161A), Color(0xFFFF4D5E), Color(0xFFD00000), Color(0xFFFF3D6E)];
 const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -168,7 +170,7 @@ class Home extends StatelessWidget {
   final Ctl c;
   const Home(this.c, {super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: ListenableBuilder(listenable: c, builder: (_, __) => Padding(
+  Widget build(BuildContext context) => Scaffold(body: Stack(children: [Positioned.fill(child: Particles(c)), SafeArea(child: ListenableBuilder(listenable: c, builder: (_, __) => Padding(
     padding: const EdgeInsets.all(16),
     child: Column(children: [
       Row(children: [
@@ -180,9 +182,10 @@ class Home extends StatelessWidget {
         GestureDetector(onTap: () => openSettings(context, c), child: const CircleAvatar(radius: 17, backgroundColor: Color(0x22FFFFFF), child: Text('⚙')))]),
       Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Row(children: [
         Expanded(child: Nodes(c)), const SizedBox(width: 10),
-        SizedBox(width: 56, child: FractionallySizedBox(heightFactor: .7, child: Liquid(c)))]))),
+        SizedBox(width: 56, child: FractionallySizedBox(heightFactor: .7, child: Glass(r: 12, child: Liquid(c))))]))),
       SizedBox(height: 40, child: ListView(scrollDirection: Axis.horizontal, children: [for (var i = 0; i < insts.length; i++) Pill(insts[i], c.inst == i, () => c.setInst(i))])),
       Row(children: [for (var i = 0; i < styles.length; i++) Pill(styles[i], c.style == i, () => c.setStyle(i)), const Spacer(), Pill('Click', c.metro, () => c.flip('metro'))]),
+      Glass(r: 18, pad: const EdgeInsets.fromLTRB(12, 10, 12, 4), child: Column(children: [
       Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Pitch', style: TextStyle(color: Colors.white70)), Text(c.capo, style: const TextStyle(color: Colors.grey, fontSize: 11))])),
         Pill('−', false, () => c.setPit(c.pit - 1)),
@@ -195,7 +198,8 @@ class Home extends StatelessWidget {
       Row(children: [
         SizedBox(width: 76, child: Text('${c.bpm} BPM')),
         Expanded(child: Slider(value: c.bpm.toDouble(), min: 40, max: 240, activeColor: red, onChanged: (v) => c.setBpm(v.round())))]),
-    ])))));
+      ])),
+    ]))))]));
 }
 
 class Pill extends StatelessWidget {
@@ -204,8 +208,8 @@ class Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(onTap: f, child: Container(
     margin: const EdgeInsets.only(right: 6, bottom: 6), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), color: on ? null : const Color(0x14FFFFFF),
-      gradient: on ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF0293A), Color(0xFFC01220)]) : null,
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14),
+      gradient: on ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFFF0293A), Color(0xFFC01220)]) : const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x33FFFFFF), Color(0x0AFFFFFF)]),
       border: Border.all(color: Colors.white24, width: .5)),
     child: Text(t, style: const TextStyle(fontSize: 13))));
 }
@@ -214,9 +218,7 @@ class Nodes extends StatelessWidget {
   final Ctl c;
   const Nodes(this.c, {super.key});
   @override
-  Widget build(BuildContext context) => ClipRRect(borderRadius: BorderRadius.circular(22), child: Container(
-    decoration: BoxDecoration(color: const Color(0xFF0A0A0A), border: Border.all(color: Colors.white24, width: .5), borderRadius: BorderRadius.circular(22)),
-    child: LayoutBuilder(builder: (_, bc) {
+  Widget build(BuildContext context) => Glass(r: 22, child: LayoutBuilder(builder: (_, bc) {
       final w = bc.maxWidth, h = bc.maxHeight;
       Offset p(int i) => Offset(w * (.5 + (i.isEven ? -.22 : .22)), h * ((i + .5) / 8));
       return Stack(children: [
@@ -225,9 +227,10 @@ class Nodes extends StatelessWidget {
           onPointerDown: (_) => c.down(i), onPointerUp: (_) => c.up(), onPointerCancel: (_) => c.up(),
           child: Container(width: 50, height: 50, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle,
             gradient: RadialGradient(colors: [reds[i], c.act == i ? reds[i] : const Color(0xFF140506)]),
-            border: Border.all(color: c.act == i ? Colors.white : reds[i], width: 2)),
+            border: Border.all(color: c.act == i ? Colors.white : reds[i], width: 2),
+            boxShadow: [BoxShadow(color: reds[i].withValues(alpha: c.act == i ? .6 : .18), blurRadius: c.act == i ? 18 : 8)]),
             child: Text(c.nameOf(i), style: TextStyle(fontSize: c.nameOf(i).length > 4 ? 11 : 14)))))]);
-    })));
+    }));
 }
 
 class NodesPainter extends CustomPainter {
@@ -274,13 +277,14 @@ class LiquidPainter extends CustomPainter {
   void paint(Canvas cv, Size s) {
     final r = RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(12));
     cv.clipRRect(r);
-    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF0B0B0B));
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0x66000000));
     final top = s.height * (1 - c.vol), col = c.act >= 0 ? reds[c.act] : reds[0];
     final path = Path()..moveTo(0, s.height);
     for (double x = 0; x <= s.width; x += 4) { path.lineTo(x, top + m.sin(x * .15 + t.value * 6.283) * 5); }
     path..lineTo(s.width, s.height)..close();
     cv.drawPath(path, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [col, const Color(0xFF2A0508)])
       .createShader(Rect.fromLTWH(0, top, s.width, s.height - top + 1)));
+    cv.drawRect(Offset.zero & s, Paint()..shader = const LinearGradient(colors: [Color(0x1FFFFFFF), Color(0x05FFFFFF), Color(0x14FFFFFF)]).createShader(Offset.zero & s));
     cv.drawRRect(r, Paint()..style = PaintingStyle.stroke..color = Colors.white24..strokeWidth = 1);
   }
   @override
@@ -301,4 +305,78 @@ void openSettings(BuildContext ctx, Ctl c) => showModalBottomSheet(context: ctx,
         Row(children: [Pill('Tap to sustain', !c.hold, () => c.flip('hold')), Pill('Hold to play', c.hold, () => c.flip('hold'))]),
         Row(children: [const Expanded(child: Text('Haptics')), Switch(value: c.haptics, activeColor: red, onChanged: (_) => c.flip('hap'))]),
         Pill(c.test ? 'Stop test tone' : 'Play test tone (440 Hz)', c.test, c.toggleTest),
-        const SizedBox(height: 12)])))))));
+        const SizedBox(height: 12), Text('Pulse Chords · version $appVersion', style: const TextStyle(color: Colors.grey, fontSize: 11))])))))));
+
+/// Frosted glass panel: blurs whatever is behind it (the moving particles) with a soft highlight edge.
+class Glass extends StatelessWidget {
+  final Widget child; final double r; final EdgeInsets? pad;
+  const Glass({super.key, required this.child, this.r = 20, this.pad});
+  @override
+  Widget build(BuildContext context) => ClipRRect(borderRadius: BorderRadius.circular(r), child: BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+    child: Container(padding: pad, decoration: BoxDecoration(borderRadius: BorderRadius.circular(r),
+      gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x2AFFFFFF), Color(0x0AFFFFFF)]),
+      border: Border.all(color: const Color(0x38FFFFFF), width: .6)), child: child)));
+}
+
+/// Animated background: drifting colour glows (tinted by the playing chord) and floating particles that speed up with tempo.
+class Particles extends StatefulWidget {
+  final Ctl c;
+  const Particles(this.c, {super.key});
+  @override
+  State<Particles> createState() => _ParticlesState();
+}
+
+class _ParticlesState extends State<Particles> with SingleTickerProviderStateMixin {
+  final rnd = m.Random(7);
+  final tick = ValueNotifier<int>(0);
+  late final List<List<double>> ps;
+  late final Ticker tk;
+  Duration last = Duration.zero;
+  double t = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    ps = List.generate(46, (_) => [rnd.nextDouble(), rnd.nextDouble(), .02 + rnd.nextDouble() * .05, 1 + rnd.nextDouble() * 2.2, rnd.nextDouble() * 6.28]);
+    tk = createTicker((d) {
+      final dt = (d - last).inMicroseconds / 1e6;
+      last = d; t += dt;
+      final sp = (.6 + widget.c.bpm / 120) * (widget.c.act >= 0 ? 1.8 : 1);
+      for (final p in ps) {
+        p[1] -= p[2] * dt * sp;
+        if (p[1] < -.05) { p[1] = 1.05; p[0] = rnd.nextDouble(); }
+      }
+      tick.value++;
+    })..start();
+  }
+
+  @override
+  void dispose() { tk.dispose(); tick.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: PartPainter(widget.c, ps, () => t, tick)));
+}
+
+class PartPainter extends CustomPainter {
+  final Ctl c; final List<List<double>> ps; final double Function() t;
+  PartPainter(this.c, this.ps, this.t, Listenable r) : super(repaint: Listenable.merge([r, c]));
+  @override
+  void paint(Canvas cv, Size s) {
+    final col = c.act >= 0 ? reds[c.act] : reds[0], tt = t();
+    final pulse = c.act >= 0 ? 1 - c.phase.value : 0.0;
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF050505));
+    for (var k = 0; k < 3; k++) {
+      final o = Offset(s.width * (.5 + .4 * m.sin(tt * .3 + k * 2.1)), s.height * (.5 + .35 * m.cos(tt * .24 + k * 1.7)));
+      final r = s.shortestSide * (.8 + .1 * k);
+      final a = (c.act >= 0 ? .28 : .16) + .12 * pulse;
+      cv.drawCircle(o, r, Paint()..shader = RadialGradient(colors: [col.withValues(alpha: a), col.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: o, radius: r)));
+    }
+    for (final p in ps) {
+      final x = (p[0] + .02 * m.sin(tt + p[4])) * s.width, y = p[1] * s.height;
+      cv.drawCircle(Offset(x, y), p[3], Paint()..color = Colors.white.withValues(alpha: .1 + .25 * (.5 + .5 * m.sin(tt * 1.3 + p[4]))));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant PartPainter o) => true;
+}
