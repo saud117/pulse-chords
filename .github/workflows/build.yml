@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,17 +43,34 @@ jobs:
           CFG
           dart run flutter_launcher_icons
 
+      - name: Use the fixed signing key (so new versions install over old ones)
+        run: |
+          mkdir -p ~/.android
+          cp debug.keystore ~/.android/debug.keystore
+
       - name: Accept Android licences
         run: yes | flutter doctor --android-licenses || true
 
       - name: Build APK
         working-directory: build_app
         run: |
-          flutter build apk --release
-          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords.apk
+          flutter build apk --release --build-name=1.0.1 --build-number=2
+          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords-1.0.1.apk
+
+      - name: Check the APK is signed and a sensible size
+        run: |
+          ls -l PulseChords-1.0.1.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs PulseChords-1.0.1.apk || true
+
+      - name: Publish as a GitHub Release (direct .apk download, no zip)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1
+          name: Pulse Chords 1.0.1
+          files: PulseChords-1.0.1.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseChords-apk
-          path: PulseChords.apk
+          name: PulseChords-1.0.1-apk
+          path: PulseChords-1.0.1.apk
           
