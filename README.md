@@ -84,6 +84,18 @@ Four ways to play chords:
 - 440 Hz test tone for checking speaker output.
 - App version displayed in Settings.
 
+
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/home.jpg" width="38%" alt="Pulse Chords main interface" />
+  <img src="screenshots/settings.jpg" width="38%" alt="Pulse Chords sound settings" />
+</p>
+
+<p align="center">
+  <i>Main Player · Sound Settings</i>
+</p>
+
 Version 1.0.1
 
 What's New
