@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.0.1';
+const appVersion = '1.0.3';
+const profileUrl = 'https://github.com/saud117/saud117';
+const repoUrl = 'https://github.com/saud117/pulse-chords';
 const red = Color(0xFFE11D2E);
 const reds = [Color(0xFFFF2A3A), Color(0xFFC1121F), Color(0xFFF25C66), Color(0xFFE63946), Color(0xFFA4161A), Color(0xFFFF4D5E), Color(0xFFD00000), Color(0xFFFF3D6E)];
 const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -305,7 +309,7 @@ void openSettings(BuildContext ctx, Ctl c) => showModalBottomSheet(context: ctx,
         Row(children: [Pill('Tap to sustain', !c.hold, () => c.flip('hold')), Pill('Hold to play', c.hold, () => c.flip('hold'))]),
         Row(children: [const Expanded(child: Text('Haptics')), Switch(value: c.haptics, activeColor: red, onChanged: (_) => c.flip('hap'))]),
         Pill(c.test ? 'Stop test tone' : 'Play test tone (440 Hz)', c.test, c.toggleTest),
-        const SizedBox(height: 12), Text('Pulse Chords · version $appVersion', style: const TextStyle(color: Colors.grey, fontSize: 11))])))))));
+        const SizedBox(height: 12), const Credits(), const SizedBox(height: 12)])))))));
 
 /// Frosted glass panel: blurs whatever is behind it (the moving particles) with a soft highlight edge.
 class Glass extends StatelessWidget {
@@ -379,4 +383,65 @@ class PartPainter extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant PartPainter o) => true;
+}
+
+// ---------- credits ----------
+Future<void> openUrl(String u) => launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+
+class Credits extends StatelessWidget {
+  const Credits({super.key});
+  @override
+  Widget build(BuildContext context) => Glass(r: 18, pad: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const Text('Credits', style: TextStyle(color: Colors.grey, fontSize: 11)),
+    const SizedBox(height: 8),
+    Row(children: [
+      const AppLogo(size: 52), const SizedBox(width: 12),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Pulse Chords', style: TextStyle(fontSize: 16)),
+        Text('Version $appVersion', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+        const Text('Made by saud117', style: TextStyle(color: Colors.grey, fontSize: 12))]))]),
+    const SizedBox(height: 6),
+    const LinkRow('saud117 on GitHub', profileUrl),
+    const LinkRow('Source code · pulse-chords', repoUrl)]));
+}
+
+class LinkRow extends StatelessWidget {
+  final String text, url;
+  const LinkRow(this.text, this.url, {super.key});
+  @override
+  Widget build(BuildContext context) => InkWell(onTap: () => openUrl(url), child: Padding(padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(children: [
+      const FaIcon(FontAwesomeIcons.github, size: 22), const SizedBox(width: 12),
+      Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
+      const Text('↗', style: TextStyle(color: Colors.grey))])));
+}
+
+/// The Pulse Chords app icon, drawn in code (no image file needed).
+class AppLogo extends StatelessWidget {
+  final double size;
+  const AppLogo({super.key, this.size = 56});
+  @override
+  Widget build(BuildContext context) => ClipRRect(borderRadius: BorderRadius.circular(size * .22),
+    child: SizedBox(width: size, height: size, child: CustomPaint(painter: LogoPainter())));
+}
+
+class LogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas cv, Size s) {
+    final k = s.width / 1024;
+    const pts = [Offset(390, 280), Offset(634, 396), Offset(390, 512), Offset(634, 628), Offset(390, 744)];
+    const cs = [Color(0xFFFF2A3A), Color(0xFFC1121F), Color(0xFFF25C66), Color(0xFFE63946), Color(0xFFA4161A)];
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF0A0A0A));
+    cv.drawCircle(pts[1] * k, 190 * k, Paint()..shader = RadialGradient(colors: [reds[0].withValues(alpha: .65), reds[0].withValues(alpha: 0)])
+      .createShader(Rect.fromCircle(center: pts[1] * k, radius: 190 * k)));
+    final line = Paint()..color = const Color(0xFF96222A)..strokeWidth = 14 * k..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 4; i++) { cv.drawLine(pts[i] * k, pts[i + 1] * k, line); }
+    for (var i = 0; i < 5; i++) {
+      final r = (i == 1 ? 62 : 50) * k;
+      if (i == 1) { cv.drawCircle(pts[i] * k, r + 10 * k, Paint()..color = Colors.white); }
+      cv.drawCircle(pts[i] * k, r, Paint()..color = cs[i]);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant CustomPainter o) => false;
 }
