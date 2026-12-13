@@ -8,7 +8,7 @@ import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.0.3';
+const appVersion = '1.1.0';
 const profileUrl = 'https://github.com/saud117/saud117';
 const repoUrl = 'https://github.com/saud117/pulse-chords';
 const red = Color(0xFFE11D2E);
@@ -18,6 +18,8 @@ const insts = ['Synth', 'Piano', 'E-Guitar', 'Flute', 'Violin', 'Organ', 'String
 const styles = ['Pad', 'Strum', 'Pulse', 'Arp'];
 const scaleSteps = [0, 2, 4, 5, 7, 9, 11, 12];
 const qual = [0, 1, 1, 0, 0, 1, 2, 0];
+const minorSteps = [0, 2, 3, 5, 7, 8, 10, 12];
+const minorQual = [1, 2, 0, 1, 1, 0, 0, 1];
 const tri = [[0, 4, 7], [0, 3, 7], [0, 3, 6]];
 const suf = ['', 'm', 'dim'];
 
@@ -63,12 +65,15 @@ class Ctl extends ChangeNotifier {
   }
 
   // ---- naming / frequencies ----
-  String nameAt(int i, int p) => names[(key + scaleSteps[i] + p) % 12] + suf[qual[i]];
+  bool minor = false;
+  List<int> get steps => minor ? minorSteps : scaleSteps;
+  List<int> get ql => minor ? minorQual : qual;
+  String nameAt(int i, int p) => names[(key + steps[i] + p) % 12] + suf[ql[i]];
   String nameOf(int i) => nameAt(i, pit);
-  String get scale => '${names[(key + pit) % 12]} major';
+  String get scale => '${names[(key + pit) % 12]} ${minor ? 'minor' : 'major'}';
   String get status => act >= 0 ? 'Playing ${nameOf(act)} · ${insts[inst]} · ${styles[style]}' : 'Tap a node to play';
   String get capo => pit > 0 ? 'Capo $pit${act >= 0 ? ' · play ${nameAt(act, 0)} shape' : ''}' : pit < 0 ? 'Down ${-pit} st' : 'No capo';
-  List<double> fq(int i) { final b = 60 + key + scaleSteps[i] + pit; return [for (final x in tri[qual[i]]) 440 * m.pow(2, (b + x - 69) / 12).toDouble()]; }
+  List<double> fq(int i) { final b = 60 + key + steps[i] + pit; return [for (final x in tri[ql[i]]) 440 * m.pow(2, (b + x - 69) / 12).toDouble()]; }
 
   // ---- voices ----
   Future<SoundHandle?> note(double f, double v) async {
@@ -131,6 +136,7 @@ class Ctl extends ChangeNotifier {
   // ---- settings ----
   void setPit(int v) { pit = v.clamp(-12, 12); redo(); notifyListeners(); }
   void setKey(int v) { key = v; redo(); notifyListeners(); }
+  void setMinor(bool v) { minor = v; redo(); notifyListeners(); }
   void setStyle(int v) { style = v; redo(); notifyListeners(); }
   void setBpm(int v) { bpm = v; notifyListeners(); }
   void setSig(int v) { sig = v; notifyListeners(); }
@@ -300,6 +306,8 @@ void openSettings(BuildContext ctx, Ctl c) => showModalBottomSheet(context: ctx,
     filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
     child: Container(color: const Color(0xCC141414), padding: const EdgeInsets.all(16), child: ListenableBuilder(listenable: c, builder: (_, __) => SingleChildScrollView(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        const Text('Scale', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+        Row(children: [Pill('Major', !c.minor, () => c.setMinor(false)), Pill('Minor', c.minor, () => c.setMinor(true))]),
         const Text('Key', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
         Wrap(children: [for (var i = 0; i < 12; i++) Pill(names[i], c.key == i, () => c.setKey(i))]),
         Text('Attack  ${c.att.toStringAsFixed(2)} s', style: const TextStyle(color: Colors.grey, fontSize: 11)),
