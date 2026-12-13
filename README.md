@@ -52,8 +52,8 @@ Built with Flutter. Sound comes from the SoLoud audio engine ("flutter_soloud"),
 📱 Screenshots
 
 <p align="center">
-  <img src="screenshots/main.png" width="45%" alt="Main Screen">
-  <img src="screenshots/settings.png" width="45%" alt="Settings Screen">
+  <img src="screenshots/home.jpg" width="45%" alt="Main Screen">
+  <img src="screenshots/settings.jpg" width="45%" alt="Settings Screen">
 </p>
 
 Version 1.1.0
