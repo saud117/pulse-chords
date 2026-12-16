@@ -31,7 +31,10 @@ jobs:
           rm -rf build_app/test
           sed -i 's/android:label="[^"]*"/android:label="Pulse Chords"/' build_app/android/app/src/main/AndroidManifest.xml
           cd build_app
-          flutter pub add flutter_soloud url_launcher font_awesome_flutter
+          for f in $(find android/app/src/main/res -name styles.xml); do
+            sed -i '/<style name="\(Launch\|Normal\)Theme"/a\        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>' "$f"
+          done
+          flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
           flutter pub add --dev flutter_launcher_icons
           cat >> pubspec.yaml <<'CFG'
 
@@ -54,22 +57,23 @@ jobs:
       - name: Build APK
         working-directory: build_app
         run: |
-          flutter build apk --release --build-name=1.1.0 --build-number=5
-          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords-1.1.0.apk
+          flutter build apk --release --build-name=1.2.0 --build-number=6
+          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords-1.2.0.apk
 
       - name: Check the APK is signed and a sensible size
         run: |
-          ls -l PulseChords-1.1.0.apk
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs PulseChords-1.1.0.apk || true
+          ls -l PulseChords-1.2.0.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs PulseChords-1.2.0.apk || true
 
       - name: Publish as a GitHub Release (direct .apk download, no zip)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: Pulse Chords 1.1.0
-          files: PulseChords-1.1.0.apk
+          tag_name: v1.2.0
+          name: Pulse Chords 1.2.0
+          files: PulseChords-1.2.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseChords-1.1.0-apk
-          path: PulseChords-1.1.0.apk
+          name: PulseChords-1.2.0-apk
+          path: PulseChords-1.2.0.apk
+          
