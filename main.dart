@@ -6,9 +6,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.1.0';
+const appVersion = '1.2.0';
 const profileUrl = 'https://github.com/saud117/saud117';
 const repoUrl = 'https://github.com/saud117/pulse-chords';
 const red = Color(0xFFE11D2E);
@@ -40,7 +41,8 @@ class Ctl extends ChangeNotifier {
   SoundHandle? toneH;
   List<SoundHandle> sus = [];
   int act = -1, pit = 0, key = 0, bpm = 96, sig = 4, inst = 0, style = 0, beat = 0, arpStep = 0, lastUs = 0;
-  bool metro = false, hold = false, haptics = false, test = false, ready = false;
+  bool metro = false, hold = false, haptics = true, test = false, ready = false;
+  SharedPreferences? prefs;
   double vol = .6, att = .02, rel = .6, beatPos = 0;
   final sw = Stopwatch();
 
@@ -55,6 +57,7 @@ class Ctl extends ChangeNotifier {
     sw.start();
     Timer.periodic(const Duration(milliseconds: 4), (_) => tick());
     ready = true;
+    notifyListeners();
   }
 
   Future<void> load(int i) async {
@@ -143,7 +146,7 @@ class Ctl extends ChangeNotifier {
   void setVol(double v) { vol = v.clamp(0.0, 1.0); so.setGlobalVolume(vol); notifyListeners(); }
   void setAtt(double v) { att = v; notifyListeners(); }
   void setRel(double v) { rel = v; notifyListeners(); }
-  void flip(String w) { if (w == 'metro') metro = !metro; if (w == 'hold') hold = !hold; if (w == 'hap') haptics = !haptics; notifyListeners(); }
+  void flip(String w) { if (w == 'metro') metro = !metro; if (w == 'hold') hold = !hold; if (w == 'hap') { haptics = !haptics; prefs?.setBool('haptics', haptics); } notifyListeners(); }
   Future<void> setInst(int i) async { ready = false; stop(); await load(i); ready = true; notifyListeners(); }
   Future<void> toggleTest() async {
     test = !test;
@@ -167,13 +170,23 @@ class Ctl extends ChangeNotifier {
   }
 }
 
+void immersive() => SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  immersive();
+  // If a system bar ever slides in (edge swipe, dialog), hide it again shortly after.
+  SystemChrome.setSystemUIChangeCallback((visible) async {
+    if (visible) { await Future.delayed(const Duration(seconds: 2)); immersive(); }
+  });
   final c = Ctl();
-  await c.init();
+  final prefs = await SharedPreferences.getInstance();
+  c.prefs = prefs;
+  c.haptics = prefs.getBool('haptics') ?? true; // new installs: ON. A choice the user already saved always wins.
   runApp(MaterialApp(title: 'Pulse Chords', debugShowCheckedModeBanner: false,
     theme: ThemeData.dark(useMaterial3: true).copyWith(colorScheme: const ColorScheme.dark(primary: red), scaffoldBackgroundColor: Colors.black),
-    home: Home(c)));
+    home: Root(c)));
+  unawaited(c.init()); // audio loads while the intro plays, so there is no extra wait afterwards
 }
 
 class Home extends StatelessWidget {
@@ -452,4 +465,148 @@ class LogoPainter extends CustomPainter {
   }
   @override
   bool shouldRepaint(covariant CustomPainter o) => false;
+}
+
+// ---------- launch intro ----------
+double seg(double t, double a, double b) => ((t - a) / (b - a)).clamp(0.0, 1.0).toDouble();
+double c01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
+
+/// Plays the intro over the real interface, then opens an iris from the lit node to reveal it.
+/// One subtle haptic fires exactly when the reveal starts (only if haptics are on, once per launch).
+class Root extends StatefulWidget {
+  final Ctl c;
+  const Root(this.c, {super.key});
+  @override
+  State<Root> createState() => _RootState();
+}
+
+class _RootState extends State<Root> with TickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController intro = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final AnimationController reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  bool started = false, done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.c.addListener(go);
+    intro.addStatusListener((st) { if (st == AnimationStatus.completed) go(); });
+    intro.forward();
+  }
+
+  void go() {
+    if (started || !intro.isCompleted || !widget.c.ready) return; // waits only if audio is somehow not loaded yet
+    started = true;
+    widget.c.removeListener(go);
+    if (widget.c.haptics) HapticFeedback.lightImpact();
+    reveal.forward().whenComplete(() { if (mounted) setState(() => done = true); });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) { if (state == AppLifecycleState.resumed) immersive(); }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.c.removeListener(go);
+    intro.dispose(); reveal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+    Positioned.fill(child: Home(widget.c)),
+    if (!done) Positioned.fill(child: AbsorbPointer(child: AnimatedBuilder(
+      animation: Listenable.merge([intro, reveal]),
+      builder: (_, __) => IntroLayer(t: intro.value, r: Curves.easeInOutCubic.transform(reveal.value))))),
+  ]);
+}
+
+class IntroGeo {
+  final Size s;
+  late final double k;
+  late final Offset o;
+  late final List<Offset> p;
+  IntroGeo(this.s) {
+    k = m.min(s.height * .40 / 464, s.width * .62 / 368);
+    o = Offset(s.width / 2 - 512 * k, s.height * .44 - 512 * k);
+    const base = [Offset(390, 280), Offset(634, 396), Offset(390, 512), Offset(634, 628), Offset(390, 744)];
+    p = [for (final b in base) b * k + o];
+  }
+  Offset get lit => p[1];
+  double get far => [Offset.zero, Offset(s.width, 0), Offset(0, s.height), Offset(s.width, s.height)]
+      .map((c) => (c - lit).distance).reduce((a, b) => a > b ? a : b);
+}
+
+class IntroLayer extends StatelessWidget {
+  final double t, r;
+  const IntroLayer({super.key, required this.t, required this.r});
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (_, bc) {
+    final s = Size(bc.maxWidth, bc.maxHeight), g = IntroGeo(s);
+    final w = Curves.easeOut.transform(seg(t, .55, .8));
+    return ClipPath(clipper: HoleClipper(g.lit, r * g.far),
+      child: Stack(children: [
+        Positioned.fill(child: CustomPaint(painter: IntroPainter(t, r, g))),
+        Positioned(left: 0, right: 0, top: g.o.dy + 744 * g.k + 44, child: Center(child: Opacity(opacity: w,
+          child: Transform.translate(offset: Offset(0, 14 * (1 - w)),
+            child: Text('PULSE CHORDS', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: Colors.white, letterSpacing: 5 + 7 * (1 - w)))))))]));
+  });
+}
+
+class HoleClipper extends CustomClipper<Path> {
+  final Offset c; final double rad;
+  HoleClipper(this.c, this.rad);
+  @override
+  Path getClip(Size s) {
+    final full = Path()..addRect(Offset.zero & s);
+    if (rad <= 0) return full;
+    return Path.combine(PathOperation.difference, full, Path()..addOval(Rect.fromCircle(center: c, radius: rad)));
+  }
+  @override
+  bool shouldReclip(covariant HoleClipper o) => o.rad != rad || o.c != c;
+}
+
+class IntroPainter extends CustomPainter {
+  final double t, rev; final IntroGeo g;
+  IntroPainter(this.t, this.rev, this.g);
+  @override
+  void paint(Canvas cv, Size s) {
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF050505));
+    final ga = seg(t, 0, .3), gr = g.k * 330;
+    cv.drawCircle(g.lit, gr, Paint()..shader = RadialGradient(colors: [reds[0].withValues(alpha: .5 * ga), reds[0].withValues(alpha: 0)])
+      .createShader(Rect.fromCircle(center: g.lit, radius: gr)));
+    for (var i = 0; i < 4; i++) {            // the chain draws itself
+      final q = Curves.easeOut.transform(seg(t, .22 + i * .07, .34 + i * .07));
+      if (q <= 0) continue;
+      cv.drawLine(g.p[i], Offset.lerp(g.p[i], g.p[i + 1], q)!, Paint()..color = const Color(0xFF96222A)..strokeWidth = 14 * g.k..strokeCap = StrokeCap.round);
+    }
+    final sp = seg(t, .45, .75);             // a spark runs down the chain
+    if (sp > 0 && sp < 1) {
+      final f = sp * 4, i = m.min(3, f.floor()), pos = Offset.lerp(g.p[i], g.p[i + 1], f - i)!;
+      cv.drawCircle(pos, 34 * g.k, Paint()..color = reds[0].withValues(alpha: .35));
+      cv.drawCircle(pos, 16 * g.k, Paint()..color = Colors.white.withValues(alpha: .9));
+    }
+    for (var i = 0; i < 5; i++) {            // nodes pop in, then swell as the spark reaches them
+      final a = Curves.easeOutBack.transform(seg(t, .05 + i * .06, .25 + i * .06));
+      if (a <= 0) continue;
+      final wv = seg(t, .42 + i * .075, .57 + i * .075), pulse = (wv > 0 && wv < 1) ? m.sin(wv * 3.1416) : 0.0;
+      final r = (i == 1 ? 62 : 50) * g.k * a * (1 + .22 * pulse);
+      if (i == 1) { cv.drawCircle(g.p[i], r + 10 * g.k, Paint()..color = Colors.white.withValues(alpha: c01(a))); }
+      cv.drawCircle(g.p[i], r, Paint()..color = reds[i]);
+      cv.drawCircle(g.p[i] + Offset(-r * .3, -r * .35), r * .28, Paint()..color = Colors.white.withValues(alpha: .25));
+    }
+    final ring = seg(t, .72, 1.0);           // two beat rings from the lit node
+    for (var j = 0; j < 2; j++) {
+      final rr = c01(ring * 1.6 - j * .35);
+      if (rr > 0 && rr < 1) {
+        cv.drawCircle(g.lit, g.k * (80 + rr * 260), Paint()..style = PaintingStyle.stroke..strokeWidth = 4 * g.k..color = reds[0].withValues(alpha: (1 - rr) * .8));
+      }
+    }
+    if (rev > 0) {                           // glowing edge on the iris
+      cv.drawCircle(g.lit, rev * g.far, Paint()..style = PaintingStyle.stroke..strokeWidth = 6..color = reds[0].withValues(alpha: (1 - rev) * .9));
+    }
+  }
+  @override
+  bool shouldRepaint(covariant IntroPainter o) => true;
 }
