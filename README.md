@@ -8,6 +8,13 @@ Built with Flutter. Sound comes from the SoLoud audio engine ("flutter_soloud"),
 
 ✨ Features
 
+🚀 Launch Experience
+
+- Animated launch intro: the chord chain draws itself, a spark runs through it and the nodes pulse in time.
+- The interface is revealed through an expanding circle that opens from the lit node.
+- One subtle haptic tap marks the arrival at the main interface (only when haptics are on).
+- Fully immersive full-screen mode: the status bar stays hidden, including in Settings.
+
 🎨 Liquid Glass UI
 
 - Frosted glass panels over a dynamic background.
@@ -45,16 +52,23 @@ Built with Flutter. Sound comes from the SoLoud audio engine ("flutter_soloud"),
 - Key selection.
 - Attack and release controls.
 - Tap-to-sustain or hold-to-play.
-- Haptic feedback.
+- Haptic feedback (on by default, and your choice is remembered between launches).
 - 440 Hz speaker test tone.
-- Version number display.
+- Credits and version number display.
 
 📱 Screenshots
 
 <p align="center">
   <img src="screenshots/home.jpg" width="45%" alt="Main Screen">
   <img src="screenshots/settings.jpg" width="45%" alt="Settings Screen">
-</p>
+</p>📝 Version History
+
+Version 1.2.0
+
+- Introduced an animated launch intro.
+- Added immersive full-screen mode.
+- Haptics are now enabled by default.
+- Added subtle haptic feedback when transitioning from the launch intro to the main interface.
 
 Version 1.1.0
 
@@ -73,7 +87,7 @@ Version 1.0.1
 - Added version number display in Settings.
 - Builds now use a fixed signing key, allowing future versions to install over previous versions without uninstalling.
 
-Important: Updating from version 1.0.0 requires uninstalling the old app once. It was signed with a different key, so Android cannot update it in place.
+«Important: Updating from version 1.0.0 requires uninstalling the old app once. It was signed with a different key, so Android cannot update it in place.»
 
 🚧 Not Built Yet
 
@@ -90,7 +104,7 @@ The app is built in the cloud using GitHub Actions.
 1. Open the Actions tab in this repository.
 2. Open the latest green Build Pulse Chords APK run.
 3. Open Releases on the repository front page.
-4. Download "PulseChords-1.1.0.apk".
+4. Download "PulseChords-1.2.0.apk".
 5. Install it on your Android phone. Allow installs from this source if prompted.
 
 A new build runs every time a file in this repository changes.
@@ -102,14 +116,17 @@ File| Description
 "icon.png"| Pulse Chords app icon
 "debug.keystore"| Signing key used for every build
 ".github/workflows/build.yml"| GitHub Actions build workflow
+"screenshots/"| Screenshots shown in this README
 
 🛠️ Build It Yourself
 
 flutter create --platforms=android --org com.pulsechords --project-name pulse_chords pulse_chords
 cp main.dart pulse_chords/lib/main.dart
 cd pulse_chords
-flutter pub add flutter_soloud
+flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
 flutter run
+
+The app icon, app name and full-screen display settings are applied by the GitHub Actions workflow, so a local "flutter run" will use Flutter's default icon and name.
 
 Requirements
 
