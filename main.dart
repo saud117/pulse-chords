@@ -9,7 +9,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.2.0';
+const appVersion = '1.2.1';
 const profileUrl = 'https://github.com/saud117/saud117';
 const repoUrl = 'https://github.com/saud117/pulse-chords';
 const red = Color(0xFFE11D2E);
@@ -481,7 +481,7 @@ class Root extends StatefulWidget {
 }
 
 class _RootState extends State<Root> with TickerProviderStateMixin, WidgetsBindingObserver {
-  late final AnimationController intro = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final AnimationController intro = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
   late final AnimationController reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
   bool started = false, done = false;
 
@@ -543,14 +543,8 @@ class IntroLayer extends StatelessWidget {
   const IntroLayer({super.key, required this.t, required this.r});
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (_, bc) {
-    final s = Size(bc.maxWidth, bc.maxHeight), g = IntroGeo(s);
-    final w = Curves.easeOut.transform(seg(t, .55, .8));
-    return ClipPath(clipper: HoleClipper(g.lit, r * g.far),
-      child: Stack(children: [
-        Positioned.fill(child: CustomPaint(painter: IntroPainter(t, r, g))),
-        Positioned(left: 0, right: 0, top: g.o.dy + 744 * g.k + 44, child: Center(child: Opacity(opacity: w,
-          child: Transform.translate(offset: Offset(0, 14 * (1 - w)),
-            child: Text('PULSE CHORDS', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: Colors.white, letterSpacing: 5 + 7 * (1 - w)))))))]));
+    final g = IntroGeo(Size(bc.maxWidth, bc.maxHeight));
+    return ClipPath(clipper: HoleClipper(g.lit, r * g.far), child: CustomPaint(size: Size.infinite, painter: IntroPainter(t, r, g)));
   });
 }
 
@@ -567,44 +561,78 @@ class HoleClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant HoleClipper o) => o.rad != rad || o.c != c;
 }
 
+/// Red-only intro: a point of light ignites with a horizontal lens flare, blooms and swells (like the reference),
+/// then the chord chain forms around it. The wordmark is painted here, so it never depends on a Material ancestor.
 class IntroPainter extends CustomPainter {
   final double t, rev; final IntroGeo g;
   IntroPainter(this.t, this.rev, this.g);
+  static const crimson = Color(0xFFE11D2E), scarlet = Color(0xFFFF2A3A);
   @override
   void paint(Canvas cv, Size s) {
-    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF050505));
-    final ga = seg(t, 0, .3), gr = g.k * 330;
-    cv.drawCircle(g.lit, gr, Paint()..shader = RadialGradient(colors: [reds[0].withValues(alpha: .5 * ga), reds[0].withValues(alpha: 0)])
-      .createShader(Rect.fromCircle(center: g.lit, radius: gr)));
-    for (var i = 0; i < 4; i++) {            // the chain draws itself
-      final q = Curves.easeOut.transform(seg(t, .22 + i * .07, .34 + i * .07));
+    cv.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF030303));
+    final gc = Offset(s.width / 2, s.height * .44);
+    final c = Offset.lerp(gc, g.lit, Curves.easeInOut.transform(seg(t, .3, .65)))!;   // the light settles onto the lit node
+    final bloom = Curves.easeOut.transform(seg(t, 0, .45));
+    final inten = Curves.easeIn.transform(seg(t, 0, .5)) * (1 - .3 * seg(t, .5, 1));
+
+    final gr = g.k * (60 + 480 * bloom);                                          // wide red bloom
+    cv.drawCircle(c, gr, Paint()..shader = RadialGradient(
+      colors: [crimson.withValues(alpha: .55 * (.25 + .75 * inten)), crimson.withValues(alpha: .12 * inten), crimson.withValues(alpha: 0)],
+      stops: const [0, .45, 1]).createShader(Rect.fromCircle(center: c, radius: gr)));
+
+    final len = s.width * .62 * Curves.easeOut.transform(seg(t, 0, .3)) * (1 - .35 * seg(t, .6, 1));   // horizontal lens flare
+    if (len > 1) {
+      final thin = Rect.fromCenter(center: c, width: len, height: 3);
+      cv.drawRect(thin, Paint()..shader = LinearGradient(colors: [scarlet.withValues(alpha: 0), scarlet, scarlet.withValues(alpha: 0)]).createShader(thin)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2));
+      final soft = Rect.fromCenter(center: c, width: len * .7, height: 12);
+      cv.drawRect(soft, Paint()..shader = LinearGradient(colors: [scarlet.withValues(alpha: 0), scarlet.withValues(alpha: .3), scarlet.withValues(alpha: 0)]).createShader(soft)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7));
+    }
+
+    final core = g.k * (18 + 10 * inten) * 2.2, coreA = 1 - .6 * seg(t, .5, .8);   // hot centre
+    cv.drawCircle(c, core, Paint()..shader = RadialGradient(
+      colors: [const Color(0xFFFFE9EB).withValues(alpha: .95 * coreA), scarlet.withValues(alpha: .6 * coreA), scarlet.withValues(alpha: 0)])
+      .createShader(Rect.fromCircle(center: c, radius: core)));
+
+    for (var i = 0; i < 4; i++) {                                                  // the chain draws itself
+      final q = Curves.easeOut.transform(seg(t, .3 + i * .06, .42 + i * .06));
       if (q <= 0) continue;
       cv.drawLine(g.p[i], Offset.lerp(g.p[i], g.p[i + 1], q)!, Paint()..color = const Color(0xFF96222A)..strokeWidth = 14 * g.k..strokeCap = StrokeCap.round);
     }
-    final sp = seg(t, .45, .75);             // a spark runs down the chain
+    final sp = seg(t, .5, .78);                                                    // a spark runs down the chain
     if (sp > 0 && sp < 1) {
       final f = sp * 4, i = m.min(3, f.floor()), pos = Offset.lerp(g.p[i], g.p[i + 1], f - i)!;
-      cv.drawCircle(pos, 34 * g.k, Paint()..color = reds[0].withValues(alpha: .35));
-      cv.drawCircle(pos, 16 * g.k, Paint()..color = Colors.white.withValues(alpha: .9));
+      cv.drawCircle(pos, 34 * g.k, Paint()..color = scarlet.withValues(alpha: .35));
+      cv.drawCircle(pos, 16 * g.k, Paint()..color = const Color(0xFFFFB3B9).withValues(alpha: .9));
     }
-    for (var i = 0; i < 5; i++) {            // nodes pop in, then swell as the spark reaches them
-      final a = Curves.easeOutBack.transform(seg(t, .05 + i * .06, .25 + i * .06));
+    for (var i = 0; i < 5; i++) {                                                  // nodes pop in, swell as the spark reaches them
+      final a = Curves.easeOutBack.transform(seg(t, .14 + i * .06, .34 + i * .06));
       if (a <= 0) continue;
-      final wv = seg(t, .42 + i * .075, .57 + i * .075), pulse = (wv > 0 && wv < 1) ? m.sin(wv * 3.1416) : 0.0;
+      final wv = seg(t, .47 + i * .07, .62 + i * .07), pulse = (wv > 0 && wv < 1) ? m.sin(wv * 3.1416) : 0.0;
       final r = (i == 1 ? 62 : 50) * g.k * a * (1 + .22 * pulse);
-      if (i == 1) { cv.drawCircle(g.p[i], r + 10 * g.k, Paint()..color = Colors.white.withValues(alpha: c01(a))); }
+      if (i == 1) { cv.drawCircle(g.p[i], r + 10 * g.k, Paint()..color = const Color(0xFFFF8A93).withValues(alpha: c01(a))); }
       cv.drawCircle(g.p[i], r, Paint()..color = reds[i]);
-      cv.drawCircle(g.p[i] + Offset(-r * .3, -r * .35), r * .28, Paint()..color = Colors.white.withValues(alpha: .25));
+      cv.drawCircle(g.p[i] + Offset(-r * .3, -r * .35), r * .28, Paint()..color = const Color(0xFFFFD0D4).withValues(alpha: .25));
     }
-    final ring = seg(t, .72, 1.0);           // two beat rings from the lit node
+
+    final w = Curves.easeOut.transform(seg(t, .6, .85));                           // wordmark, red accent, drawn directly
+    if (w > 0) {
+      final tp = TextPainter(textDirection: TextDirection.ltr, text: TextSpan(text: 'PULSE CHORDS', style: TextStyle(
+        color: const Color(0xFFFF4D5E).withValues(alpha: w), fontSize: 22, fontWeight: FontWeight.w300, letterSpacing: 6 + 8 * (1 - w),
+        decoration: TextDecoration.none, shadows: [Shadow(color: crimson.withValues(alpha: .8 * w), blurRadius: 20)])))..layout();
+      tp.paint(cv, Offset((s.width - tp.width) / 2, g.o.dy + 744 * g.k + 56 + 14 * (1 - w)));
+    }
+
+    final ring = seg(t, .72, 1.0);                                                 // two beat rings from the lit node
     for (var j = 0; j < 2; j++) {
       final rr = c01(ring * 1.6 - j * .35);
       if (rr > 0 && rr < 1) {
-        cv.drawCircle(g.lit, g.k * (80 + rr * 260), Paint()..style = PaintingStyle.stroke..strokeWidth = 4 * g.k..color = reds[0].withValues(alpha: (1 - rr) * .8));
+        cv.drawCircle(g.lit, g.k * (80 + rr * 260), Paint()..style = PaintingStyle.stroke..strokeWidth = 4 * g.k..color = scarlet.withValues(alpha: (1 - rr) * .8));
       }
     }
-    if (rev > 0) {                           // glowing edge on the iris
-      cv.drawCircle(g.lit, rev * g.far, Paint()..style = PaintingStyle.stroke..strokeWidth = 6..color = reds[0].withValues(alpha: (1 - rev) * .9));
+    if (rev > 0) {                                                                 // glowing edge on the iris
+      cv.drawCircle(g.lit, rev * g.far, Paint()..style = PaintingStyle.stroke..strokeWidth = 6..color = scarlet.withValues(alpha: (1 - rev) * .9));
     }
   }
   @override
