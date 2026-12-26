@@ -23,19 +23,34 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Create Android project, name, icon and app code
+      - name: Show Flutter version
+        run: flutter --version
+
+      - name: Create Android project and add the app code
         run: |
           flutter create --platforms=android --org com.pulsechords --project-name pulse_chords build_app
           cp main.dart build_app/lib/main.dart
           cp icon.png build_app/icon.png
           rm -rf build_app/test
           sed -i 's/android:label="[^"]*"/android:label="Pulse Chords"/' build_app/android/app/src/main/AndroidManifest.xml
-          cd build_app
+
+      - name: Add packages
+        working-directory: build_app
+        run: |
+          flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
+          flutter pub add --dev flutter_launcher_icons
+
+      - name: Full-screen display setup (use the camera cut-out area)
+        working-directory: build_app
+        run: |
           for f in $(find android/app/src/main/res -name styles.xml); do
             sed -i '/<style name="\(Launch\|Normal\)Theme"/a\        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>' "$f"
           done
-          flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
-          flutter pub add --dev flutter_launcher_icons
+
+      - name: Add the app icon (a problem here will not stop the build)
+        working-directory: build_app
+        continue-on-error: true
+        run: |
           cat >> pubspec.yaml <<'CFG'
 
           flutter_launcher_icons:
