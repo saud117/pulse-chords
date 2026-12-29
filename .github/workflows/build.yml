@@ -30,15 +30,12 @@ jobs:
         run: |
           flutter create --platforms=android --org com.pulsechords --project-name pulse_chords build_app
           cp main.dart build_app/lib/main.dart
-          cp icon.png build_app/icon.png
           rm -rf build_app/test
           sed -i 's/android:label="[^"]*"/android:label="Pulse Chords"/' build_app/android/app/src/main/AndroidManifest.xml
 
       - name: Add packages
         working-directory: build_app
-        run: |
-          flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
-          flutter pub add --dev flutter_launcher_icons
+        run: flutter pub add flutter_soloud url_launcher font_awesome_flutter shared_preferences
 
       - name: Full-screen display setup (use the camera cut-out area)
         working-directory: build_app
@@ -47,19 +44,35 @@ jobs:
             sed -i '/<style name="\(Launch\|Normal\)Theme"/a\        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>' "$f"
           done
 
-      - name: Add the app icon (a problem here will not stop the build)
-        working-directory: build_app
-        continue-on-error: true
+      - name: Create the app icon (adaptive and classic launcher icons from icon.png)
         run: |
-          cat >> pubspec.yaml <<'CFG'
-
-          flutter_launcher_icons:
-            android: true
-            image_path: "icon.png"
-            adaptive_icon_background: "#0A0A0A"
-            adaptive_icon_foreground: "icon.png"
-          CFG
-          dart run flutter_launcher_icons
+          python3 -m venv /tmp/iconenv
+          /tmp/iconenv/bin/pip install --quiet pillow
+          /tmp/iconenv/bin/python - <<'PY'
+          from PIL import Image
+          import os
+          res = "build_app/android/app/src/main/res"
+          src = Image.open("icon.png").convert("RGBA")
+          legacy = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+          fg = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
+          for d, px in legacy.items():
+              os.makedirs(f"{res}/mipmap-{d}", exist_ok=True)
+              src.resize((px, px), Image.LANCZOS).save(f"{res}/mipmap-{d}/ic_launcher.png")
+              src.resize((fg[d], fg[d]), Image.LANCZOS).save(f"{res}/mipmap-{d}/ic_launcher_foreground.png")
+          os.makedirs(f"{res}/mipmap-anydpi-v26", exist_ok=True)
+          os.makedirs(f"{res}/values", exist_ok=True)
+          open(f"{res}/mipmap-anydpi-v26/ic_launcher.xml", "w").write(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@color/ic_launcher_background"/>\n'
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+              '</adaptive-icon>\n')
+          open(f"{res}/values/ic_launcher_background.xml", "w").write(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n    <color name="ic_launcher_background">#0A0A0A</color>\n</resources>\n')
+          print("icons written")
+          PY
+          find build_app/android/app/src/main/res -name "ic_launcher*" | sort
 
       - name: Use the fixed signing key (so new versions install over old ones)
         run: |
@@ -72,22 +85,22 @@ jobs:
       - name: Build APK
         working-directory: build_app
         run: |
-          flutter build apk --release --build-name=1.2.1 --build-number=7
-          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords-1.2.1.apk
+          flutter build apk --release --build-name=2.0.1 --build-number=8
+          cp build/app/outputs/flutter-apk/app-release.apk ../PulseChords-2.0.1.apk
 
       - name: Check the APK is signed and a sensible size
         run: |
-          ls -l PulseChords-1.2.1.apk
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs PulseChords-1.2.1.apk || true
+          ls -l PulseChords-2.0.1.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --print-certs PulseChords-2.0.1.apk || true
 
       - name: Publish as a GitHub Release (direct .apk download, no zip)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.1
-          name: Pulse Chords 1.2.1
-          files: PulseChords-1.2.1.apk
+          tag_name: v2.0.1
+          name: Pulse Chords 2.0.1
+          files: PulseChords-2.0.1.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PulseChords-1.2.1-apk
-          path: PulseChords-1.2.1.apk
+          name: PulseChords-2.0.1-apk
+          path: PulseChords-2.0.1.apk
