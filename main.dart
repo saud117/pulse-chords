@@ -9,7 +9,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const appVersion = '1.2.1';
+const appVersion = '2.0.1';
 const profileUrl = 'https://github.com/saud117/saud117';
 const repoUrl = 'https://github.com/saud117/pulse-chords';
 const red = Color(0xFFE11D2E);
@@ -21,8 +21,12 @@ const scaleSteps = [0, 2, 4, 5, 7, 9, 11, 12];
 const qual = [0, 1, 1, 0, 0, 1, 2, 0];
 const minorSteps = [0, 2, 3, 5, 7, 8, 10, 12];
 const minorQual = [1, 2, 0, 1, 1, 0, 0, 1];
-const tri = [[0, 4, 7], [0, 3, 7], [0, 3, 6]];
-const suf = ['', 'm', 'dim'];
+const tri = [[0, 4, 7], [0, 3, 7], [0, 3, 6], [0, 4, 8], [0, 2, 7], [0, 5, 7], [0, 4, 7, 10], [0, 4, 7, 11], [0, 3, 7, 10]];
+const suf = ['', 'm', 'dim', 'aug', 'sus2', 'sus4', '7', 'maj7', 'm7'];
+const typeNames = ['Major', 'Minor', 'Dim', 'Aug', 'Sus2', 'Sus4', 'Dom 7', 'Maj 7', 'Min 7'];
+
+/// One chord: root note (0-11), type (index into tri/suf) and octave offset (0 or 12).
+class Ch { final int root, type, oct; const Ch(this.root, this.type, this.oct); }
 
 class Inst { final WaveForm w; final double a, sus; final bool sup; const Inst(this.w, this.a, this.sus, [this.sup = false]); }
 const instTab = [
@@ -71,12 +75,21 @@ class Ctl extends ChangeNotifier {
   bool minor = false;
   List<int> get steps => minor ? minorSteps : scaleSteps;
   List<int> get ql => minor ? minorQual : qual;
-  String nameAt(int i, int p) => names[(key + steps[i] + p) % 12] + suf[ql[i]];
+  bool customOn = false;
+  List<Ch>? saved;
+  int sel = 0;
+  Ch presetCh(int i) { final off = key + steps[i]; return Ch(off % 12, ql[i], off - off % 12); }
+  Ch chAt(int i) => customOn ? saved![i] : presetCh(i);
+  String nameAt(int i, int p) { final c = chAt(i); return names[(c.root + p) % 12] + suf[c.type]; }
   String nameOf(int i) => nameAt(i, pit);
-  String get scale => '${names[(key + pit) % 12]} ${minor ? 'minor' : 'major'}';
+  String get scale {
+    if (!customOn) return '${names[(key + pit) % 12]} ${minor ? 'minor' : 'major'}';
+    final c = chAt(0);   // custom set: named after its first note
+    return '${names[(c.root + pit) % 12]} ${const [1, 2, 8].contains(c.type) ? 'minor' : 'major'} · custom';
+  }
   String get status => act >= 0 ? 'Playing ${nameOf(act)} · ${insts[inst]} · ${styles[style]}' : 'Tap a node to play';
   String get capo => pit > 0 ? 'Capo $pit${act >= 0 ? ' · play ${nameAt(act, 0)} shape' : ''}' : pit < 0 ? 'Down ${-pit} st' : 'No capo';
-  List<double> fq(int i) { final b = 60 + key + steps[i] + pit; return [for (final x in tri[ql[i]]) 440 * m.pow(2, (b + x - 69) / 12).toDouble()]; }
+  List<double> fq(int i) { final c = chAt(i), b = 60 + c.root + c.oct + pit; return [for (final x in tri[c.type]) 440 * m.pow(2, (b + x - 69) / 12).toDouble()]; }
 
   // ---- voices ----
   Future<SoundHandle?> note(double f, double v) async {
@@ -140,6 +153,12 @@ class Ctl extends ChangeNotifier {
   void setPit(int v) { pit = v.clamp(-12, 12); redo(); notifyListeners(); }
   void setKey(int v) { key = v; redo(); notifyListeners(); }
   void setMinor(bool v) { minor = v; redo(); notifyListeners(); }
+  void useKey() { customOn = false; redo(); notifyListeners(); }
+  void useCustom() { saved ??= List.generate(8, presetCh); customOn = true; redo(); notifyListeners(); }
+  void pickChord(int i) { sel = i; notifyListeners(); }
+  void setRoot(int r) { final c = saved![sel]; saved![sel] = Ch((r - pit) % 12, c.type, c.oct); redo(); notifyListeners(); }
+  void setType(int t) { final c = saved![sel]; saved![sel] = Ch(c.root, t, c.oct); redo(); notifyListeners(); }
+  void resetCustom() { saved = List.generate(8, presetCh); redo(); notifyListeners(); }
   void setStyle(int v) { style = v; redo(); notifyListeners(); }
   void setBpm(int v) { bpm = v; notifyListeners(); }
   void setSig(int v) { sig = v; notifyListeners(); }
@@ -319,10 +338,22 @@ void openSettings(BuildContext ctx, Ctl c) => showModalBottomSheet(context: ctx,
     filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
     child: Container(color: const Color(0xCC141414), padding: const EdgeInsets.all(16), child: ListenableBuilder(listenable: c, builder: (_, __) => SingleChildScrollView(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        const Text('Scale', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
-        Row(children: [Pill('Major', !c.minor, () => c.setMinor(false)), Pill('Minor', c.minor, () => c.setMinor(true))]),
-        const Text('Key', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
-        Wrap(children: [for (var i = 0; i < 12; i++) Pill(names[i], c.key == i, () => c.setKey(i))]),
+        const Text('Chord set', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+        Row(children: [Pill('Key preset', !c.customOn, c.useKey), Pill('Custom chords', c.customOn, c.useCustom)]),
+        if (!c.customOn) ...[
+          const Text('Scale', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+          Row(children: [Pill('Major', !c.minor, () => c.setMinor(false)), Pill('Minor', c.minor, () => c.setMinor(true))]),
+          const Text('Key', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+          Wrap(children: [for (var i = 0; i < 12; i++) Pill(names[i], c.key == i, () => c.setKey(i))]),
+        ] else ...[
+          const Text('Tap a chord to edit it', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+          Wrap(children: [for (var i = 0; i < 8; i++) Pill(c.nameOf(i), c.sel == i, () => c.pickChord(i))]),
+          const Text('Root note', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+          Wrap(children: [for (var r = 0; r < 12; r++) Pill(names[r], (c.chAt(c.sel).root + c.pit) % 12 == r, () => c.setRoot(r))]),
+          const Text('Chord type', style: TextStyle(color: Colors.grey, fontSize: 11)), const SizedBox(height: 6),
+          Wrap(children: [for (var t = 0; t < typeNames.length; t++) Pill(typeNames[t], c.chAt(c.sel).type == t, () => c.setType(t))]),
+          Pill('Reset to key preset chords', false, c.resetCustom),
+        ],
         Text('Attack  ${c.att.toStringAsFixed(2)} s', style: const TextStyle(color: Colors.grey, fontSize: 11)),
         Slider(value: c.att, min: .005, max: 1.5, activeColor: red, onChanged: c.setAtt),
         Text('Release  ${c.rel.toStringAsFixed(1)} s', style: const TextStyle(color: Colors.grey, fontSize: 11)),
